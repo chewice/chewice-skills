@@ -16,6 +16,7 @@ description: "创建、迁移、审查或诊断 Pixi 工作区和环境，并预
    Python/R/CUDA 等兼容锚点、环境用途、网络限制和验收命令。
 3. 为重要依赖明确唯一来源：Conda、PyPI、Git 或本地路径。
 4. 先设计最小顶层依赖，再根据求解器和运行验证补充约束。
+   一套依赖就够时使用默认环境。设计多环境时，先按用途定义可复用的 feature，再在 `[environments]` 中为每个环境组合所需的 feature。
 5. 使用 Pixi CLI 修改或初始化 manifest 时，优先采用当前安装版本支持的命令。
 6. 创建 `pixi.toml` 时，先校验再写入 `[workspace].name`。默认候选为
    `DingHowl_Zhou`。合法格式仅为小写字母 `a-z`、数字 `0-9`、连字符 `-` 与下划线

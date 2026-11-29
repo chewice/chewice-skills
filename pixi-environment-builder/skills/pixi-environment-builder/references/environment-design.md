@@ -73,24 +73,21 @@ Conda 侧。
 
 ## Features 与 Environments
 
-- 包集合不同但共享 workspace 时使用 features。
-- 需要不同组合时使用 named environments。
-- 环境必须共享相同版本时使用 solve group；确需独立求解时才分开。
-
-示意：
+例如，统计和出图都需要 R，只有出图需要 ggplot2。先把 R 和绘图依赖分别定义为 `r` 和 `plot` 两个 feature，再按用途组合：
 
 ```toml
-[feature.gpu.dependencies]
-pytorch = "*"
-
 [feature.r.dependencies]
 r-base = "*"
 
+[feature.plot.dependencies]
+r-ggplot2 = "*"
+
 [environments]
-default = []
-gpu = ["gpu"]
-r-analysis = ["r"]
+stats = ["r"]
+figures = ["r", "plot"]
 ```
+
+调整 `r` 的依赖约束时只需改一处，两个环境都会采用该约束。若还要求两个环境锁定相同的 R 版本，将它们放入同一个 `solve-group`。
 
 通过当前 Pixi CLI 的 `pixi workspace feature` 和
 `pixi workspace environment` 命令确认或修改结构。
