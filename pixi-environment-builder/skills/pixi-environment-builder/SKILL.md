@@ -1,6 +1,6 @@
 ---
 name: pixi-environment-builder
-description: "创建、迁移、审查或诊断 Pixi 工作区和环境，并预览或转换 pixi.toml、pixi.lock 中的 TUNA 镜像 URL。覆盖科学 Python、生物信息学、Conda 到 Pixi 迁移、Conda/PyPI 混合依赖、CUDA/PyTorch、Jupyter/VS Code 内核、镜像与网络、conda-pypi 映射和求解冲突。用户要求编写或修复 Pixi manifest、解释安装错误、复现旧环境、设计多环境工作区，或将 conda-forge/bioconda 地址切换到清华 TUNA 时使用。仅管理独立 CLI 工具时优先考虑 pixi global；只解释通用 Conda/Python 概念且不涉及 Pixi 时不使用。"
+description: "创建、迁移、审查或诊断 Pixi 工作区和环境，并预览或转换 pixi.toml、pixi.lock 中的 TUNA 镜像 URL。覆盖科学 Python、生物信息学、Conda 到 Pixi 迁移、Conda/PyPI 混合依赖、CUDA/PyTorch、Jupyter/VS Code 内核与 env/ 下 R 环境切换脚本、镜像与网络、conda-pypi 映射和求解冲突。用户要求编写或修复 Pixi manifest、解释安装错误、复现旧环境、设计多环境工作区、配置 VS Code/Cursor 指向 Pixi R，或将 conda-forge/bioconda 地址切换到清华 TUNA 时使用。仅管理独立 CLI 工具时优先考虑 pixi global；只解释通用 Conda/Python 概念且不涉及 Pixi 时不使用。"
 ---
 
 # Pixi 环境构建与诊断
@@ -24,8 +24,10 @@ description: "创建、迁移、审查或诊断 Pixi 工作区和环境，并预
    `dinghowl_zhou`，并向用户说明校验结果与采用的 name。用户另行指定 name 时同样先校验：合法则原样写入，不合法则停止并报告，不写入非法 name。
 7. 创建 `pixi.toml` 时，默认设置 `platforms = ["linux-64"]`。仅当用户明确要求
    其他平台时再扩展；不要自行加入 `osx-*`、`win-*` 或多平台列表。
-8. 创建 `pixi.toml` 时，默认添加 `[tasks.init]`，令其执行项目根目录的
-   `setup-vscode.sh`，并从 `assets/setup-vscode.sh` 复制该脚本。
+8. 创建 `pixi.toml` 时，默认添加 `[tasks.init]`，令其执行 `bash env/setup-vscode.sh`；
+   从 `assets/env/` 复制 `setup-vscode.sh` 与 `use-r-env.sh` 到项目 `env/`。按项目
+   实际含 R 的 Pixi 环境名改写 `use-r-env.sh` 的 `case` 列表；不要留在仓库根目录。
+   已有根目录 `setup-vscode.sh` 时迁入 `env/` 并删除根脚本。
 9. 运行锁定、安装或缓存清理前说明会发生的状态变化；用户只要求诊断时保持只读。
 10. 用导入、版本、CLI、GPU 或 kernel 检查验证实际目标，而不只确认安装成功。
 11. 当必要软件无法由 Pixi 的 Conda/PyPI/Git/本地包直接安装时，可在 `pixi.toml`
@@ -58,15 +60,36 @@ description: "创建、迁移、审查或诊断 Pixi 工作区和环境，并预
 platforms = ["linux-64"]
 
 [tasks.init]
-cmd = "bash setup-vscode.sh"
+cmd = "bash env/setup-vscode.sh"
 ```
 
 `platforms` 默认仅为 `linux-64`。用户另行指出其余平台需求时再修改；不要默认写成多平台。
 
-同时将 [assets/setup-vscode.sh](assets/setup-vscode.sh) 复制到项目根目录。保留脚本中的
-`${workspaceFolder}` 字面量，不要在复制时展开。创建后运行 `bash -n setup-vscode.sh`
-并检查 manifest 中的任务；只有用户要求时才执行 `pixi run init`，因为它会覆盖
-`.vscode/settings.json`。
+## VS Code / Cursor R 环境脚本
+
+将 [assets/env/setup-vscode.sh](assets/env/setup-vscode.sh) 与
+[assets/env/use-r-env.sh](assets/env/use-r-env.sh) 复制到项目 `env/`（不是仓库根）。
+职责拆分：
+
+- `env/setup-vscode.sh`：固定调用 `use-r-env.sh default`，供 `[tasks.init]` 使用。
+- `env/use-r-env.sh <env>`：写入 `.vscode/settings.json`，切换当前 R Pixi 环境。
+
+复制后必须按项目改写 `use-r-env.sh`：
+
+1. 从 `pixi.toml` 的 `[environments]` 与 `.pixi/envs/*/bin/R` 列出含 R 的环境。
+2. 把这些名字写入 `case` 与 Usage 提示；至少保留 `default`。无 R 的环境（如纯
+   GPU Python）不要列入。
+3. 保留 `${workspaceFolder}` 字面量，复制时不要展开。
+4. Linux 使用 `r.rpath.linux` / `r.rterm.linux`；不要用已淘汰的
+   `r.executablePath` / `r.consolePath` 作为主配置。
+5. 需要 reticulate 时写入 `r.env.RETICULATE_PYTHON` 指向同一环境的 `bin/python`，并
+   关闭 `python.terminal.activateEnvironment`，避免终端双重激活。
+6. 已有 `.vscode/settings.json` 时合并保留非 R 设置；`pixi run init` /
+   `bash env/use-r-env.sh` 会覆盖该文件中的 R 相关键，仅在用户要求时执行。
+
+创建后运行 `bash -n env/setup-vscode.sh env/use-r-env.sh` 并检查 manifest 任务路径。
+从旧根目录脚本迁移时：写入 `env/` 两文件 → 更新 `[tasks.init]` → 删除根
+`setup-vscode.sh` → 可选再跑一次 `bash env/setup-vscode.sh` 刷新设置。
 
 ## 只读诊断
 

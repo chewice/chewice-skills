@@ -86,6 +86,20 @@ jupyter kernelspec list
 
 删除环境不会自动删除用户级 kernelspec，需要单独检查。
 
+## VS Code / Cursor 指向 Pixi R
+
+- Linux 主配置键为 `r.rpath.linux` 与 `r.rterm.linux`，指向
+  `${workspaceFolder}/.pixi/envs/<env>/bin/R`。不要把 `r.executablePath` /
+  `r.consolePath` 当作 Linux 主路径。
+- 多环境切换使用 `bash env/use-r-env.sh <env>`；`<env>` 必须是已安装且含
+  `bin/R` 的 Pixi 环境。纯 Python 环境不要写进脚本的 `case`。
+- reticulate 需要同环境 `bin/python`：设置 `r.env.RETICULATE_PYTHON`，并关闭
+  `python.terminal.activateEnvironment`，避免终端被 VS Code Python 扩展再次激活。
+- R 扩展找不到解释器时，先确认 `.vscode/settings.json` 是否仍指向已删除的环境名，
+  再确认 `.pixi/envs/<env>/bin/R` 可执行；然后重载窗口。
+- `[tasks.init]` 应执行 `bash env/setup-vscode.sh`（不是根目录脚本）。根目录遗留的
+  `setup-vscode.sh` 应迁入 `env/` 后删除，以免任务路径与模板分叉。
+
 ## 安装成功但 import 失败
 
 检查：

@@ -21,7 +21,12 @@ pixi add python
 
 保留已有 workspace 名称；新项目优先采用项目目录或用户指定的名称，并按当前 Pixi 的规则校验。`dinghowl_zhou` 只是用户特定工作流中的可选名称，不应写入无关项目。
 
-`assets/setup-vscode.sh` 是可选的 Linux VS Code R 配置模板，仅在项目确实使用 R、VS Code 和匹配的 Pixi 环境且用户需要该配置时考虑使用。先检查脚本与目标平台、环境名及已有 `.vscode/settings.json` 是否匹配；脚本会写入该文件，已有设置须保留并合并，不能直接覆盖。无需默认创建 `init` 任务或执行模板。
+Linux VS Code / Cursor 的 R 配置模板在 `assets/env/`：`setup-vscode.sh` 委托
+`use-r-env.sh` 写入 `.vscode/settings.json`。按本 skill 新建工作区时默认复制到项目
+`env/`，并添加 `[tasks.init] = bash env/setup-vscode.sh`。复制后必须把
+`use-r-env.sh` 的允许环境名改成项目里实际含 R 的 Pixi 环境；不要把脚本放在仓库根，
+也不要把无 R 的环境写进 `case`。脚本会覆盖 `.vscode/settings.json` 中的 R 相关键；
+已有非 R 设置须合并保留。仅用户要求时执行 `pixi run init` 或 `bash env/use-r-env.sh`。
 
 ## 包来源
 

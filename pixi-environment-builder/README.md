@@ -67,7 +67,12 @@ python3 skills/pixi-environment-builder/scripts/convert_pixi_mirror_to_tuna.py \
 
 根据项目和运行目标选择平台及工作区名称；未指定平台时以当前运行平台为起点。`dinghowl_zhou` 是特定个人工作流的可选名称，不用于无关项目。
 
-[setup-vscode.sh](skills/pixi-environment-builder/assets/setup-vscode.sh) 是按需使用的 Linux VS Code R 模板，会写入 `.vscode/settings.json`；使用前确认平台、环境名和已有配置，保留并合并用户设置。只要求诊断时保持只读，锁定、安装、清缓存和用户级内核注册按实际授权范围执行。
+[env/setup-vscode.sh](skills/pixi-environment-builder/assets/env/setup-vscode.sh) 与
+[env/use-r-env.sh](skills/pixi-environment-builder/assets/env/use-r-env.sh) 是 Linux
+VS Code / Cursor 的 R 配置模板，复制到项目 `env/` 后按含 R 的 Pixi 环境改写
+`use-r-env.sh`，并由 `[tasks.init]` 调用 `bash env/setup-vscode.sh`。脚本会写入
+`.vscode/settings.json`；使用前确认平台、环境名和已有配置，保留并合并用户设置。
+只要求诊断时保持只读，锁定、安装、清缓存和用户级内核注册按实际授权范围执行。
 
 ## 进一步说明
 
