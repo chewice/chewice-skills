@@ -17,16 +17,16 @@ pixi init --format pixi --channel conda-forge .
 pixi add python
 ```
 
-最小 manifest 通常包含 workspace 名称、channels、platforms 和顶层依赖。按项目已有配置、用户要求和实际运行目标选择平台；目标未指定时，以当前实际运行平台为起点，并说明假设。需要支持多个操作系统时，先确认包在所有目标平台均可用；平台专用依赖应放入 target 或 feature，不要让一个平台的 CUDA 包破坏其他平台求解。
+最小 manifest 通常包含 workspace 名称、channels、platforms 和顶层依赖。平台和名称沿用[创建或迁移](../SKILL.md#创建或迁移)的优先级。支持多个操作系统时，先确认包在各目标平台可用。将平台专用依赖放入对应的 target 或 feature，防止单个平台的 CUDA 包破坏其他平台求解。
 
-保留已有 workspace 名称；新项目优先采用项目目录或用户指定的名称，并按当前 Pixi 的规则校验。`dinghowl_zhou` 只是用户特定工作流中的可选名称，不应写入无关项目。
+仅需 Linux R 编辑器集成时，再按[编辑器配置](../SKILL.md#linux-上的-vs-code--cursor-r-配置)引入模板和所需任务。例如项目的 R 环境名为 `stats` 且需要初始化任务，可配置以下命令。
 
-Linux VS Code / Cursor 的 R 配置模板在 `assets/env/`：`setup-vscode.sh` 委托
-`use-r-env.sh` 写入 `.vscode/settings.json`。按本 skill 新建工作区时默认复制到项目
-`env/`，并添加 `[tasks.init] = bash env/setup-vscode.sh`。复制后必须把
-`use-r-env.sh` 的允许环境名改成项目里实际含 R 的 Pixi 环境；不要把脚本放在仓库根，
-也不要把无 R 的环境写进 `case`。脚本会覆盖 `.vscode/settings.json` 中的 R 相关键；
-已有非 R 设置须合并保留。仅用户要求时执行 `pixi run init` 或 `bash env/use-r-env.sh`。
+```toml
+[tasks.init]
+cmd = "bash env/setup-vscode.sh stats"
+```
+
+写入任务与实际运行分开处理。后者会修改编辑器配置，`pixi run` 也可能改变环境状态。
 
 ## 包来源
 

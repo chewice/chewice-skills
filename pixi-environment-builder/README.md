@@ -13,7 +13,7 @@
 | 运行附带 Python 工具 | Python 3；两个脚本均只使用标准库，无第三方 Python 包依赖 |
 | 运行 `pixi_diagnose.py` | Python 3 和 `pixi`；目标项目的 `pixi.toml` / `pyproject.toml` 或工作区目录 |
 | 运行 TUNA 转换工具 | Python 3 和目标文件；只做本地文本转换，无需安装 Pixi，也无需联网 |
-| 按需使用 Linux VS Code R 模板 | Bash；模板通过 `mkdir`、`cat` 写入 `.vscode/settings.json` |
+| 按需使用 Linux VS Code / Cursor R 模板 | Bash、Python 3.8+ 标准库和目标 Pixi 环境的 `bin/R` |
 
 Conda CLI 只在需要从旧 Conda 环境导出信息时使用。Python/R 包、`ipykernel`、CUDA 驱动、PyTorch、Jupyter 和 VS Code 按目标项目的实际功能准备，不是运行本 skill 所有路径的统一前置依赖。安装或求解新依赖时，需要可用的包源与网络，或相应本地缓存。
 
@@ -65,13 +65,12 @@ python3 skills/pixi-environment-builder/scripts/convert_pixi_mirror_to_tuna.py \
 
 ### 新工作区行为
 
-根据项目和运行目标选择平台及工作区名称；未指定平台时以当前运行平台为起点。`dinghowl_zhou` 是特定个人工作流的可选名称，不用于无关项目。
+优先采用用户指定的目标，其次沿用项目约定。个人 Linux 科研工作区没有其他约定时，默认使用 `linux-64` 和 `dinghowl_zhou`。其他项目按实际运行目标和项目名确定。
 
-[env/setup-vscode.sh](skills/pixi-environment-builder/assets/env/setup-vscode.sh) 与
-[env/use-r-env.sh](skills/pixi-environment-builder/assets/env/use-r-env.sh) 是 Linux
-VS Code / Cursor 的 R 配置模板，复制到项目 `env/` 后按含 R 的 Pixi 环境改写
-`use-r-env.sh`，并由 `[tasks.init]` 调用 `bash env/setup-vscode.sh`。脚本会写入
-`.vscode/settings.json`；使用前确认平台、环境名和已有配置，保留并合并用户设置。
+仅需 Linux VS Code / Cursor 的 R 集成时，将[模板目录](skills/pixi-environment-builder/assets/env/)中的两个 Bash 脚本和 Python 辅助程序一起复制到项目 `env/`。需要初始化任务时，使用 `bash env/setup-vscode.sh <env>` 指向实际含 R 的环境。纯 Python 项目跳过这一步。
+
+获准切换后用 `bash env/use-r-env.sh <env>` 更新项目 `.vscode/settings.json` 中的 Linux R 路径。仅在需要同环境 Python 并允许关闭终端自动激活时追加 `--reticulate`。模板保留 JSONC 注释和其他键。遇到重复键等无法安全合并的情况时停止写入。
+
 只要求诊断时保持只读，锁定、安装、清缓存和用户级内核注册按实际授权范围执行。
 
 ## 进一步说明

@@ -91,14 +91,12 @@ jupyter kernelspec list
 - Linux 主配置键为 `r.rpath.linux` 与 `r.rterm.linux`，指向
   `${workspaceFolder}/.pixi/envs/<env>/bin/R`。不要把 `r.executablePath` /
   `r.consolePath` 当作 Linux 主路径。
-- 多环境切换使用 `bash env/use-r-env.sh <env>`；`<env>` 必须是已安装且含
-  `bin/R` 的 Pixi 环境。纯 Python 环境不要写进脚本的 `case`。
-- reticulate 需要同环境 `bin/python`：设置 `r.env.RETICULATE_PYTHON`，并关闭
-  `python.terminal.activateEnvironment`，避免终端被 VS Code Python 扩展再次激活。
+- 使用 `bash env/use-r-env.sh <env>` 切换，省略名称会选择 `default`。模板检查对应的 `bin/R` 是否可执行。只有命名环境含 R 时，初始化任务也应指定该名称。
+- 仅在需要 reticulate 且允许修改终端激活设置时追加 `--reticulate`。模板检查同环境的 `bin/python`，更新 `r.env` 中的 `RETICULATE_PYTHON` 并将 `python.terminal.activateEnvironment` 置为 `false`。未追加时保留原值，切换环境后若仍使用 reticulate，应核实所选 Python 路径。
+- 模板只更新涉及的键，保留其他设置、JSONC 注释与尾随逗号。遇到重复键、非法内容、非对象型 `r.env`（需要修改时）或符号链接时停止。先检查现有文件，禁止以删除文件或覆盖为默认修复。
 - R 扩展找不到解释器时，先确认 `.vscode/settings.json` 是否仍指向已删除的环境名，
   再确认 `.pixi/envs/<env>/bin/R` 可执行；然后重载窗口。
-- `[tasks.init]` 应执行 `bash env/setup-vscode.sh`（不是根目录脚本）。根目录遗留的
-  `setup-vscode.sh` 应迁入 `env/` 后删除，以免任务路径与模板分叉。
+- 检查 `[tasks.init]` 的路径、参数与 `env/` 下的三个模板文件。迁移旧根脚本前核对调用方、现有定制内容和授权范围，保留未获准删除的文件。
 
 ## 安装成功但 import 失败
 

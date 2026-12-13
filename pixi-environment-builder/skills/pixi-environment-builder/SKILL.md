@@ -1,136 +1,51 @@
 ---
 name: pixi-environment-builder
-description: "创建、迁移、审查或诊断 Pixi 工作区和环境，并预览或转换 pixi.toml、pixi.lock 中的 TUNA 镜像 URL。覆盖科学 Python、生物信息学、Conda 到 Pixi 迁移、Conda/PyPI 混合依赖、CUDA/PyTorch、Jupyter/VS Code 内核与 env/ 下 R 环境切换脚本、镜像与网络、conda-pypi 映射和求解冲突。用户要求编写或修复 Pixi manifest、解释安装错误、复现旧环境、设计多环境工作区、配置 VS Code/Cursor 指向 Pixi R，或将 conda-forge/bioconda 地址切换到清华 TUNA 时使用。仅管理独立 CLI 工具时优先考虑 pixi global；只解释通用 Conda/Python 概念且不涉及 Pixi 时不使用。"
+description: 创建、迁移、审查和诊断 Pixi 工作区，处理依赖求解、Conda/PyPI 来源、CUDA、Jupyter、VS Code/Cursor 的 Pixi R 设置，以及 pixi.toml 或 pixi.lock 中的清华 TUNA 镜像预览与转换。仅使用既有环境运行分析、讨论通用 Conda/Python 问题时不触发。
 ---
 
 # Pixi 环境构建与诊断
 
-先查明项目事实，再修改 manifest。不要把旧环境的全部传递依赖机械复制到
-`pixi.toml`。
+先区分用户要诊断、设计、修改还是安装。只检查与当前目标有关的 manifest、锁文件、旧环境、代码导入、版本输出和报错。只要求诊断或预览时保持只读，不运行可能触发求解、安装或写入设置的命令。锁定、安装、删除环境、清缓存、注册用户级 kernel 和改写编辑器配置仅在授权范围内执行，事先说明状态变化。
 
-## 固定流程
+## 创建或迁移
 
-1. 检查仓库中的 `pixi.toml`、`pyproject.toml`、`pixi.lock`、
-   `environment.yml`、导入语句、notebook 版本输出和错误日志。
-2. 确认运行平台（默认 `linux-64`，其余平台仅在用户明确要求时加入）、
-   Python/R/CUDA 等兼容锚点、环境用途、网络限制和验收命令。
-3. 为重要依赖明确唯一来源：Conda、PyPI、Git 或本地路径。
-4. 先设计最小顶层依赖，再根据求解器和运行验证补充约束。
-   一套依赖就够时使用默认环境。设计多环境时，先按用途定义可复用的 feature，再在 `[environments]` 中为每个环境组合所需的 feature。
-5. 使用 Pixi CLI 修改或初始化 manifest 时，优先采用当前安装版本支持的命令。
-6. 创建 `pixi.toml` 时，先校验再写入 `[workspace].name`。默认候选为
-   `DingHowl_Zhou`。合法格式仅为小写字母 `a-z`、数字 `0-9`、连字符 `-` 与下划线
-   `_`（`^[a-z0-9_-]+$`）。`DingHowl_Zhou` 含大写，格式不正确；写入合法名
-   `dinghowl_zhou`，并向用户说明校验结果与采用的 name。用户另行指定 name 时同样先校验：合法则原样写入，不合法则停止并报告，不写入非法 name。
-7. 创建 `pixi.toml` 时，默认设置 `platforms = ["linux-64"]`。仅当用户明确要求
-   其他平台时再扩展；不要自行加入 `osx-*`、`win-*` 或多平台列表。
-8. 创建 `pixi.toml` 时，默认添加 `[tasks.init]`，令其执行 `bash env/setup-vscode.sh`；
-   从 `assets/env/` 复制 `setup-vscode.sh` 与 `use-r-env.sh` 到项目 `env/`。按项目
-   实际含 R 的 Pixi 环境名改写 `use-r-env.sh` 的 `case` 列表；不要留在仓库根目录。
-   已有根目录 `setup-vscode.sh` 时迁入 `env/` 并删除根脚本。
-9. 运行锁定、安装或缓存清理前说明会发生的状态变化；用户只要求诊断时保持只读。
-10. 用导入、版本、CLI、GPU 或 kernel 检查验证实际目标，而不只确认安装成功。
-11. 当必要软件无法由 Pixi 的 Conda/PyPI/Git/本地包直接安装时，可在 `pixi.toml`
-    同级建立 `env/` 保存获取脚本与安装产物，并用 Pixi task 执行安装、用
-    `[activation]` 暴露可执行文件。记录官方来源、版本和可复验检查；不要把二进制
-    塞进 `.pixi/envs/`，也不要把同名但不同用途的包当成替代。下载产物应排除版本控制。
+新建环境、从 Conda 迁移、规划多个环境时，按需查阅[环境设计](references/environment-design.md)。核对本机 Pixi 版本及支持的命令。
 
-## 按需读取
+- 用户指定的目标优先，其次沿用项目已确定的平台、名称和运行约定。个人 Linux 科研工作区未另指定时，采用 `platforms = ["linux-64"]` 和 `dinghowl_zhou`。其他项目按目标平台和项目名确定，未指定平台时以实际运行平台为起点并说明假设。不要因编辑器所在系统增添平台。
+- 新建时按当前 Pixi 版本校验 `[workspace].name`。个人默认名已规范为小写。用户指定的名称若不合法，指出原因与可用替代名，暂停写入该字段，不擅自改名。
+- 从直接依赖和确有依据的 Python、R、CUDA 等版本约束开始。为重要包选定 Conda、PyPI、Git 或本地来源，避免重复声明和照搬全部传递依赖。能共用一套依赖时用默认环境，多环境按用途定义可复用的 feature，再在 `[environments]` 中组合。单独管理 CLI 时优先考虑 `pixi global`。
+- 仅在必要工具无法直接安装时考虑以项目 `env/` 保存获取脚本和安装产物，通过 task 安装、activation 暴露命令。核对官方来源、版本和功能，排除二进制产物的版本控制，不向 `.pixi/envs/` 手工塞入程序。
 
-- 设计新环境、迁移 Conda 或拆分 features/environments：读取
-  [references/environment-design.md](references/environment-design.md)。
-- 处理镜像、代理、PyPI index、私有源或 conda-pypi 映射：读取
-  [references/network-and-sources.md](references/network-and-sources.md)。
-- 处理 CUDA、PyTorch、R 的 BLAS 性能、Jupyter、VS Code 或具体报错：读取
-  [references/troubleshooting.md](references/troubleshooting.md)。
+## 诊断
 
-只读取与当前任务相关的 reference。
+按报错区分网络、包发布、名称映射、版本求解、安装与运行时问题。镜像、代理、私有源和 Conda/PyPI 映射见[网络与来源](references/network-and-sources.md)。CUDA、PyTorch、BLAS、Jupyter 和编辑器问题见[故障处理](references/troubleshooting.md)。不要用换源掩盖版本冲突。
 
-## 新建工作区默认初始化
-
-新建 `pixi.toml` 前校验 `[workspace].name`：
-
-- 合法：`^[a-z0-9_-]+$`（与 `pixi workspace name set` 的要求一致）。
-- 默认候选：`DingHowl_Zhou`。该字符串含大写字母，格式不正确；采用 `dinghowl_zhou`。
-- 不把未通过校验的 name 写入 manifest。
-
-新建 `pixi.toml` 时必须包含：
-
-```toml
-platforms = ["linux-64"]
-
-[tasks.init]
-cmd = "bash env/setup-vscode.sh"
-```
-
-`platforms` 默认仅为 `linux-64`。用户另行指出其余平台需求时再修改；不要默认写成多平台。
-
-## VS Code / Cursor R 环境脚本
-
-将 [assets/env/setup-vscode.sh](assets/env/setup-vscode.sh) 与
-[assets/env/use-r-env.sh](assets/env/use-r-env.sh) 复制到项目 `env/`（不是仓库根）。
-职责拆分：
-
-- `env/setup-vscode.sh`：固定调用 `use-r-env.sh default`，供 `[tasks.init]` 使用。
-- `env/use-r-env.sh <env>`：写入 `.vscode/settings.json`，切换当前 R Pixi 环境。
-
-复制后必须按项目改写 `use-r-env.sh`：
-
-1. 从 `pixi.toml` 的 `[environments]` 与 `.pixi/envs/*/bin/R` 列出含 R 的环境。
-2. 把这些名字写入 `case` 与 Usage 提示；至少保留 `default`。无 R 的环境（如纯
-   GPU Python）不要列入。
-3. 保留 `${workspaceFolder}` 字面量，复制时不要展开。
-4. Linux 使用 `r.rpath.linux` / `r.rterm.linux`；不要用已淘汰的
-   `r.executablePath` / `r.consolePath` 作为主配置。
-5. 需要 reticulate 时写入 `r.env.RETICULATE_PYTHON` 指向同一环境的 `bin/python`，并
-   关闭 `python.terminal.activateEnvironment`，避免终端双重激活。
-6. 已有 `.vscode/settings.json` 时合并保留非 R 设置；`pixi run init` /
-   `bash env/use-r-env.sh` 会覆盖该文件中的 R 相关键，仅在用户要求时执行。
-
-创建后运行 `bash -n env/setup-vscode.sh env/use-r-env.sh` 并检查 manifest 任务路径。
-从旧根目录脚本迁移时：写入 `env/` 两文件 → 更新 `[tasks.init]` → 删除根
-`setup-vscode.sh` → 可选再跑一次 `bash env/setup-vscode.sh` 刷新设置。
-
-## 只读诊断
-
-需要收集 Pixi 版本、工作区信息、配置层级和环境列表时运行：
+需要收集工作区、配置或环境状态时，从本 Skill 目录运行下列命令，替换项目路径。指定已有环境时可加 `--environment <name>`，按需加 `--extended`。
 
 ```bash
-python3 scripts/pixi_diagnose.py --manifest-path /path/to/project
+python3 scripts/pixi_diagnose.py --manifest-path /path/to/project --json
 ```
 
-指定环境并输出机器可读结果：
+脚本报告返回码、输出是否存在及 JSON 是否有效等元数据，不输出原始配置或报错。检查失败项，并在目标机器上定向核实必要细节。分享前检查路径、环境名和日志，隐去凭据、代理值与认证 URL。
+
+## Linux 上的 VS Code / Cursor R 配置
+
+只在用户要求或项目明确需要 R 编辑器集成时使用。纯 Python 项目不添加 R 脚本或初始化任务。先核对已有配置、任务和目标环境的可执行文件。
+
+- 将 [setup-vscode.sh](assets/env/setup-vscode.sh)、[use-r-env.sh](assets/env/use-r-env.sh) 和 [update-r-settings.py](assets/env/update-r-settings.py) 一起放入项目 `env/`，需要 Bash 和 Python 3.8+ 标准库。先核对同名文件及调用方，不自动替换已有实现或删除旧脚本。
+- 需要初始化任务时，令 `[tasks.init]` 调用 `bash env/setup-vscode.sh <env>`，使用实际含 R 的环境名。只有 `default` 含 R 时才省略名称。直接切换可用 `bash env/use-r-env.sh <env>`。分别执行两次 `bash -n` 检查两个脚本，并核对任务路径。语法检查不执行初始化。
+- 执行时只修改项目 `.vscode/settings.json` 的 Linux R 路径。仅需联用同环境 Python 且获准调整终端激活时追加 `--reticulate`。保留 JSONC 注释、非目标设置和 `${workspaceFolder}` 字面量。合并失败时检查原因，禁止整份覆盖。键名和验证见[编辑器排查](references/troubleshooting.md#vs-code--cursor-指向-pixi-r)。
+
+## 清华 TUNA 镜像
+
+仅按明确请求处理指定的 `pixi.toml` 或 `pixi.lock`。核对[支持的来源](references/network-and-sources.md#清华-tuna-url-转换)，从下列预览命令中去掉未指定的文件。
 
 ```bash
-python3 scripts/pixi_diagnose.py \
-  --manifest-path /path/to/project \
-  --environment gpu \
-  --extended \
-  --json
+python3 scripts/convert_pixi_mirror_to_tuna.py --dry-run /path/to/pixi.toml /path/to/pixi.lock
 ```
 
-脚本不得安装包或修改 manifest。为避免凭据出现在任意 JSON 字段或错误文本中，脚本只报告命令返回码、输出存在状态及 JSON 是否有效，不输出原始命令结果；工作区路径和所选环境名仍会显示，分享前检查。需要详细错误时在本机单独运行对应命令，人工检查并脱敏后再分享。所有执行项均计入总状态。
+只要求预览时报告替换数即止。获准转换时核对预览，去掉 `--dry-run` 执行，再次预览确认替换数为 0 并检查目标旧 URL 无残留。报告各文件替换数和复查结果，不附带运行 `pixi lock` 或 `pixi install`。
 
-## TUNA 镜像转换
+## 验收
 
-用户明确要求把 `pixi.toml` 或 `pixi.lock` 中的 conda-forge、bioconda
-地址转换为清华 TUNA 时，先读取
-[references/network-and-sources.md](references/network-and-sources.md)，再运行：
-
-```bash
-python3 scripts/convert_pixi_mirror_to_tuna.py --dry-run \
-  /path/to/pixi.toml /path/to/pixi.lock
-```
-
-确认预览结果后，去掉 `--dry-run` 执行转换。转换完成后再次运行 dry-run，
-确认替换数为 0，并检查旧镜像字符串已不存在。不要自行运行 `pixi lock` 或
-`pixi install`，除非用户同时要求更新锁文件或安装环境。
-
-## 交付要求
-
-- 说明每个主要包由哪个生态负责，以及选择原因。
-- 区分网络、包不存在、版本冲突、映射失败和运行时错误。
-- 报告 TUNA 转换涉及的文件、替换数量和幂等性检查结果。
-- 对新增环境提供至少一个可重复的验证任务或命令。
-- 不编造版本、镜像地址、私有仓库、CUDA 能力或本地路径。
-- 不在未经授权时执行安装、删除环境、清缓存或注册用户级 kernel。
+按任务报告实际变更、主要依赖来源及依据、仍未核实的事项。新增环境至少给出一条可重复的验证命令。在获准执行时，复测原失败命令或实际目标，例如关键导入、版本、CLI、GPU 运算或内核路径。区分安装成功和目标验证通过。
