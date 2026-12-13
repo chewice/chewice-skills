@@ -2,11 +2,10 @@
 
 ## 用途
 
-面向 GEO/SRA/ENA/NGDC 公共组学原始数据的获取与交付。按 assay 和来源对象分流，以 SRR 为下载单元、GSM/文库为转换与 raw 释放单元，在有限存储下执行：
+面向 GEO/SRA/ENA/NGDC 公共组学原始数据的获取与交付。测序按 run 下载，芯片按附件获取，按 GSM/文库验收。
 
-```text
-下载并校验 → 记录输入指纹 → 转换 → 审计 → 发布开放格式样本包 → 按授权释放 raw
-```
+- 只取原料时，校验文件、来源与样本归属后交付 raw 和证据。
+- 需要标准产物时，先记录输入指纹，再转换、审计和发布开放格式样本包。Mode A 保留 raw，只有已授权的 Mode B 在全部条件满足后才逐文库释放。
 
 支持 bulk RNA-seq 的基因计数、sc/snRNA-seq 的开放格式矩阵，以及 FASTQ/SRA、CEL/IDAT 原始文件获取。ATAC-seq、ChIP-seq、miRNA-seq 和默认芯片路径只获取、校验 raw。不负责 GEO series matrix/logcounts，也不执行 DESeq2、RMA、Seurat/Scanpy、GO/KEGG 或 ATAC/ChIP 下游分析。
 
@@ -39,7 +38,7 @@
 2. 使用 scaffold 建立项目，补齐样本、run、来源与 assay 路由元数据，确认代理、存储策略和参考对象。用户指定来源优先，自动模式才应用镜像偏好。
 3. 在确认环境变更后锁定项目依赖。请求矩阵时，先准备 `convert_gsm.sh` 等项目转换脚本；此文件不会由 skill 自动生成，缺少时队列在下载前停止。
 4. 先运行 pilot 并检查实际产物，再执行剩余队列。测序入口见 [queue-execution.md](references/queue-execution.md)；CEL/IDAT 使用 [download_geo_supplement.py](scripts/download_geo_supplement.py)，不套用测序队列。
-5. 核对全部预期 GSM 的状态、下载证据、转换产物和存储策略，更新中文 `reports/report.html`。pilot 完成或队列退出 0 不代表全集完成。
+5. 核对全部预期 GSM 的状态、下载证据和存储策略。转换任务另查产物和正式包，Mode B 另查释放记录。更新中文 `reports/report.html`，pilot 完成或队列退出 0 不代表全集完成。
 
 从本 skill 根目录可查看脚本参数；下列命令不下载数据、不安装环境：
 
@@ -56,9 +55,11 @@ python3 scripts/scaffold_project.py --gse GSE123456 \
 
 scaffold 在 `GEO/GSE123456/` 下生成项目骨架和环境定义，目标产物与 raw 策略默认仍为 `pending`。后续操作在生成的项目内进行。
 
+芯片的 `intensity_matrix` 和 `methylation_matrix` 可用于建项规划。先省略 raw 去留参数，待分流后按[芯片说明](references/assays/array.md)登记真实选择。建项时不能用这两种矩阵名直接授权释放。
+
 ## 交付与运行边界
 
-正式交付为按样本独立的 MEX/TSV、JSON 和 SHA256 清单，详见 [open-delivery.md](references/open-delivery.md)。原始数据保留模式同时保留已获取的 raw；滚动释放模式只在前置授权、完整成员 run、转换审计与正式包发布全部满足后释放 raw。raw-only assay 或未指定可审计产物的 CEL/IDAT 不具备删除资格。
+转换后的正式交付为按样本独立的 MEX/TSV、JSON 和 SHA256 清单，详见 [open-delivery.md](references/open-delivery.md)。raw-only assay 或未指定可审计产物的 CEL/IDAT 不具备删除资格。
 
 默认两个下载 worker、每文件四个连接、一个转换 worker；SRA 展开、压缩和 assay 转换共用转换槽位。软件存储预算配合运行中检查，不等于文件系统硬配额。watchdog 默认不启动、不自动重启；可选 NCBI 预取默认关闭，上限为 3 个 run。中断恢复先复用有完整性证据的 cache，保留不完整文件和持久重试记录，详见 [recovery-playbook.md](references/recovery-playbook.md)。
 

@@ -1,4 +1,4 @@
 interface:
   display_name: "Download GEO Assay"
-  short_description: "按 assay 下载、转换、审计并安全释放公共组学 raw"
-  default_prompt: "请使用 $download-geo-assay 处理该 GEO 数据：识别 assay 和来源对象，在预算内下载校验，再按 GSM/文库转换和审计；只有在我已授权且该单元通过后才释放对应 raw。"
+  short_description: "下载并校验公共组学原始数据，按需转换和审计"
+  default_prompt: "请使用 $download-geo-assay 识别技术与来源，在预算内按 GSM/文库校验原始数据。仅在需要标准产物时转换、审计并发布。只有我已事先授权且全部释放条件通过时才删除对应原料。"

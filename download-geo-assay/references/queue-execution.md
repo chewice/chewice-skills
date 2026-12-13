@@ -16,7 +16,7 @@ bash scripts/run_all.sh --modality bulk_rnaseq --convert-script scripts/convert_
 
 - `terminal_failed` 只 park 当前 GSM，保留 raw 并继续下一 GSM；不会重新开始该 run 的网络预算。同一 GSM 有多个 runs 时，任一失败都不能转换不完整文库。
 - 脚本退出 2、未知本地失败或运行中空间检查失败暂停整队，修复后新开会话。正常 run/cache 锁交接等待完成；已占用 queue 锁时不启动第二个队列。已有 terminal 状态须人工检查原因并归档后才能重试。
-- 只有 processed 审计和 release 门都通过，才跳过已完成转换。单个非空 `ReadsPerGene.out.tab` 不足以跳过审计或删原料。
+- 复用转换产物仍须通过 processed 审计和样本包核验。Mode B 还须核对 release 状态。单个非空 `ReadsPerGene.out.tab` 不足以跳过审计或删原料。
 - 每个 Mode B GSM 下载 → 输入指纹 → 转换 → 审计 → 开放格式样本包发布 → `apply_storage_policy.py --gsm ... --confirm-delete` → 下一 GSM。该工具就是滚动释放入口，也可用于收尾；不要另写直接 `rm` 绕过它。
 - 退出 0 表示本次队列遍历正常结束。`reports/queue_<modality>.tsv` 中有 `parked`、`blocked`、`waiting_space`、`interrupted`、`not_started` 时全集未完成；HTML 会展示此表。`pilot_done` 不能宣称全集完成。
 - 每个 GSE 同时只运行一个测序队列；内部默认两个下载 worker、每文件最多四个连接、一个转换 worker。SRA 展开、压缩和外部转换脚本共用 `reports/status/materialize.lock`。混合 assay 分开日志与会话；watchdog 默认不开，若启用仅监测，不因 parked 样本重启整队。
@@ -37,6 +37,6 @@ SIGINT/SIGTERM 停止派发，并终止、等待所属进程树；确认写盘�
 
 现场包装脚本的 `CONTINUE_EXIT:0` 表示该命令正常结束，不能当作故障重新下载；同时核对 queue TSV 是否覆盖全部预期 GSM，是否仍有 parked/blocked/not_started。`CONTINUE_EXIT:1` 先读持久状态和最后失败日志；退出 2 还可能是本地配置、锁或空间问题，不仅是 shell 语法错误。修复后启动新会话。
 
-停止本项目仍在运行的预取会话，等待写入结束，再做最终验收。核对每个 run 的实际 full/Lite 分类、download manifest、complete marker，以及每个 GSM 的产物、样本包和 release 证据；sidecar 或旧任务缺证据时不得仅补写 PASS。raw 已释放时，按保留的输入指纹、processed receipt 和 release journal 审计，不能声称再次验证了已删除的 FASTQ。
+停止本项目仍在运行的预取会话，等待写入结束，再做最终验收。核对每个 run 的实际 full/Lite 分类、download manifest、complete marker，转换单元另核对产物与样本包，Mode B 再核对 release 证据；sidecar 或旧任务缺证据时不得仅补写 PASS。raw 已释放时，按保留的输入指纹、processed receipt 和 release journal 审计，不能声称再次验证了已删除的 FASTQ。
 
-运行 `audit_download_evidence.py`、`audit_processed_outputs.py` 与 `audit_storage_policy.py`，按其结果处理遗留单元。bulk 需要全局矩阵时再用 `merge_star_counts.py`，它不代替逐样本验收。临时文件清理遵循 [recovery-playbook.md](recovery-playbook.md) 的清理关卡，不直接清空 cache/temporary。最后重新生成 `build_report.py` 报告，明确完整交付与未解决单元。
+运行 `audit_download_evidence.py` 与 `audit_storage_policy.py`。仅对要求转换的单元另运行 `audit_processed_outputs.py --gsm GSM...`，按结果处理遗留单元。bulk 需要全局矩阵时再用 `merge_star_counts.py`，它不代替逐样本验收。临时文件清理遵循 [recovery-playbook.md](recovery-playbook.md) 的清理关卡，不直接清空 cache/temporary。最后重新生成 `build_report.py` 报告，明确完整交付与未解决单元。

@@ -1,75 +1,48 @@
 ---
 name: download-geo-assay
-description: 按 GEO assay 和来源对象分流，规划、下载、续传、校验并转换公共组学原始数据；在逐 GSM/文库的开放格式标准产物与 provenance 审计通过后，按预先确认的存储策略释放对应 raw。用于 GSE/GSM/GPL、SRA/SRR、ENA、CNCB-NGDC、FASTQ/SRA、CEL、IDAT、配额恢复和有限存储下的滚动转换。不要用来下载 GEO series matrix/logcounts，或执行 DESeq2、RMA、GO/KEGG、Seurat/Scanpy、ATAC/ChIP 下游分析。
+description: 规划、下载、续传和校验 GEO、SRA、ENA、NGDC 公共组学原始数据（GSE/GSM/GPL、SRR、FASTQ/SRA、CEL/IDAT），按需转换为可审计的开放格式，支持配额受限时逐文库处理与恢复。不用于 GEO series matrix、logcounts 或下游统计分析。
 ---
 
 # Download GEO Assay
 
-固定主线：
+先读 [执行关卡](references/gates.md)。按 GSM/文库验收，测序以 run（如 SRR）为下载单元。每个文库必须覆盖全部成员，不能把 GSM 自动等同于生物学样本。
 
-```text
-下载来源对象并校验
-→ 转换为分析输入/标准产物
-→ 审计当前文件内容与 provenance
-→ 原子发布按样本独立的开放格式交付包
-→ 按已授权策略删除对应 raw
-```
+## 选择交付目标
 
-SRR 是下载单元；GSM 或建库文库是转换、审计和释放 raw 的原子单元。没有标准产物、成员 run 不完整、产物审计失败或删除未获前置授权时，均不得删除 raw。
+| 用户目标 | 存储策略 | 完成条件 |
+|---|---|---|
+| 只取原始文件 | Mode A，保留 raw | 验证文件完整性、来源和样本归属，交付 raw 与证据，跳过转换、产物审计和释放 |
+| 标准产物并保留原料 | Mode A，保留 raw | 完成上述验证，再转换、审计并发布独立样本包 |
+| 标准产物并滚动释放 | Mode B，需事先明确授权 | 通过同样的转换、审计和发布关卡，再按[存储策略](references/storage-policy.md)逐文库释放 |
 
-## 渐进路由
+未确定目标或 raw 去留时保留 `pending`，可规划和探测，下载前须确认。禁止以空间紧张、审计通过或脚本参数代替删除授权。
 
-始终先读：
+## 建项和分流
 
-- [references/gates.md](references/gates.md)：不变量、停止条件与人机决策边界。
-- [references/open-delivery.md](references/open-delivery.md)：软件无关格式、样本归属与交付验收。
-- [references/manifest-schema.md](references/manifest-schema.md)：状态文件和证据合同。
+1. 新项目用 `scripts/scaffold_project.py`。长任务使用项目 Pixi 环境。续跑沿用项目脚本和能力表快照，不自动迁移、不热改活动脚本。
+2. 所有外网请求（含元数据、HEAD、AWS 和预取）使用指定 HTTP(S) 代理，仅本机通信可绕过。代理不可用或工具无法强制使用时暂停，禁止直连或记录凭据。
+3. 按[元数据发现](references/metadata-discovery.md)采集必要字段，运行 `detect_assay.py`。混合 GSE 按 workflow 和 modality 分开执行。路由和校验须实际读取 `assay_capability.yaml` 和 `source_capability.yaml`，只加载当前技术和来源对应的文档。
+4. 自动探测参考、工具、read length、endpoint、配额与剩余空间。仅确认无法推导且影响结果的选择，包括交付物、raw 去留、预算、指定来源、Lite 和自动恢复授权。用 `record_storage_policy.py` 按 assay/modality 登记。配置和证据字段按需查[状态表](references/manifest-schema.md)。
 
-根据已判定的 assay 只读一个匹配的 assay reference：
-
-| Assay | Reference |
+| 技术 | 处理规则 |
 |---|---|
-| bulk RNA-seq | [references/assays/bulk-rnaseq.md](references/assays/bulk-rnaseq.md) |
-| sc/snRNA-seq | [references/assays/scrna.md](references/assays/scrna.md)，需要时再读 `starsolo-read-geometry.md` |
-| Affymetrix/Illumina expression array、methylation array | [references/assays/array.md](references/assays/array.md) |
-| ATAC-seq、ChIP-seq、miRNA-seq 等 raw-only | [references/assays/raw-only-seq.md](references/assays/raw-only-seq.md) |
+| [bulk RNA-seq](references/assays/bulk-rnaseq.md) | 转换时用 STAR，保留 GeneCounts 三列。链方向未知写 `unknown/pending`，不得推定为 unstranded |
+| [sc/snRNA-seq](references/assays/scrna.md) | 转换前确认 barcode/UMI/cDNA、参考和计数策略。复杂结构查 [STARsolo](references/starsolo-read-geometry.md) |
+| [表达或甲基化芯片](references/assays/array.md) | CEL/IDAT 默认仅取 raw。明确指定可审计产物后才可转换，芯片矩阵的释放策略在分流后登记 |
+| [ATAC、ChIP、miRNA 等](references/assays/raw-only-seq.md) | 仅取 raw，禁止 Mode B |
 
-再根据实际来源只读一个匹配的 source reference：
+## 来源与执行
 
-| 来源 | Reference |
-|---|---|
-| NGDC/GSA 或 INSDC 镜像 | [references/sources/ngdc.md](references/sources/ngdc.md) |
-| ENA submitted/generated FASTQ | [references/sources/ena.md](references/sources/ena.md) |
-| NCBI SRA、source bucket、ODP、Lite | [references/sources/ncbi-sra.md](references/sources/ncbi-sra.md) |
-| GEO supplementary、GPL、SOFT/MINiML | [references/sources/geo-supplement.md](references/sources/geo-supplement.md) |
+- **测序**按 [NGDC/GSA](references/sources/ngdc.md)、[ENA](references/sources/ena.md) 或 [NCBI SRA](references/sources/ncbi-sra.md) 探测候选。用 `select_sources.py` 排除产物不兼容、文件角色不明或校验元数据不足的对象，记录 `selection_reason`。用户限定来源时无合格对象即停止。自动模式先按保真度再选 endpoint，NGDC 镜像偏好仅在自动模式生效。
+- **[GEO 附件与平台](references/sources/geo-supplement.md)** 使用 `download_geo_supplement.py` 和按需的 `download_geo_platform.py`。CEL/IDAT 不走测序队列。
+- 分开记录 provenance 和 transport。Phred 分布不能证明作者提交。SRA Lite 必须显式获准并标记 `SIMPLIFIED`。ODP HEAD 返回 000、TLS 错误或超时须用 AWS 复核精确对象，存在则下载完整归档。
+- 按[峰值预算](references/download-quota.md)检查项目、working/temporary、用户 quota 和文件系统的最严限制，运行中共享预算并留足余量。测序先用 `audit_manifest.py` 预检，再按[队列说明](references/queue-execution.md)运行 `run_queue.py`。需要标准矩阵时下载前备好经审核的 `--convert-script`。
+- 先验证一个 GSM/文库，再启动剩余队列。Mode B 须先验证逐文库释放才能 tmux 脱钩。失败单元保留原料并按[恢复手册](references/recovery-playbook.md)处理。watchdog 默认仅监测，自动恢复须显式授权、持久预算和新进展。重试预算仅经人工归档恢复，`--clear-error` 不清零。
 
-不要为了“完整阅读”同时加载全部 assay/source reference。路由和校验必须实际读取 `assay_capability.yaml` 与 `source_capability.yaml`，不能仅把它们当文档。
+## 转换与验收
 
-## 执行顺序
+仅转换任务读取[开放格式交付](references/open-delivery.md)。逐文库核对全部输入，转换前用 `artifact_integrity.py --gsm` 保存指纹。转换后用 `audit_processed_outputs.py --gsm` 全量审计内容、样本覆盖、输入映射与 provenance，再用 `publish_sample.py --gsm` 原子发布。交付 Matrix Market、TSV/TSV.gz、JSON 与校验和，独立于分析软件及其对象格式。
 
-1. 用 `scripts/scaffold_project.py` 新建项目。assay、最终产物和 raw 去留均可先为 `pending`；不要替用户提前承诺删除。
-2. 获取最小必要元数据并运行 `detect_assay.py`。自动探测参考文件、endpoint、工具能力、read length、quota 和文件系统可用空间。
-3. 只询问无法可靠推导的选择：最终产物、raw 去留、可用预算、明确来源偏好、是否接受 SRA Lite、是否授权自动恢复。用 `record_storage_policy.py` 写入确认。
-4. 探测来源并运行 `select_sources.py`。先排除与最终产物不兼容、文件角色不明确或校验元数据不完整的候选，再按保真度和传输 endpoint 排序；排除原因保留在 `selection_reason`。用户明确指定来源时只在该来源内选择，无合格候选则停止；NGDC 只是在 `auto` 模式下的有效镜像偏好。
-5. 先以一个 GSM/文库做 pilot，并运行 `audit_manifest.py` 做峰值预算。预算取项目上限、working/temporary 上限、用户 quota 和文件系统可用空间中的最严约束。
-6. 由队列受控并发获取来源对象，优先完成当前 GSM；下载并校验该单元全部 runs，先用 `artifact_integrity.py --gsm` 保存精确输入与校验和，再执行转换；用 `audit_processed_outputs.py --gsm` 全量审计内容、样本覆盖、输入映射和 provenance，用 `publish_sample.py --gsm` 原子发布开放格式样本包。
-7. 仅当存储策略已确认、当前交付包和文件指纹与审计一致且 release 证据原子写入后，才用 `apply_storage_policy.py --gsm ... --confirm-delete` 删除该单元 raw。随后处理下一个单元。
-8. 每个 GSE 只生成一份中文 `reports/report.html`，同时保留 TSV/JSON 审计证据。
+仅 Mode B 在确认授权、当前产物和正式包与审计指纹一致后，才由 `apply_storage_policy.py --gsm ... --confirm-delete` 持久化释放证据并删除对应 raw。中断、成员缺失、仅结构检查或任一证据不足均不得交付、报完成或删除。
 
-长任务使用项目 Pixi 环境。先验证 pilot，再启动剩余队列；Mode B 验证逐 GSM release 后才可 tmux 脱钩。使用 [references/queue-execution.md](references/queue-execution.md) 的 `run_queue.py` 隔离失败单元，不能把 pilot 或遍历退出 0 当成全集完成。
-
-## 强制边界
-
-- 正式交付采用 Matrix Market、TSV/TSV.gz、JSON 和校验和文本，按样本独立存储；不依赖 Seurat、AnnData、qs、RDS、pickle、h5ad 或 loom 对象读取。
-- 中断可留下不完整 temporary；无法证明完整时不得交付、标记完成或删除 raw。
-- ODP HEAD 的 `000`/TLS/超时不是缺失；先复核 AWS 精确对象，确认存在则下载完整归档。重试预算仅经人工归档恢复，`--clear-error` 不清零持久预算；见 NCBI reference 与恢复手册。
-- provenance 与 transport 分开记录。Phred 分布只能提示质量是否简化，不能证明文件来自作者提交。
-- SRA Lite 是 `SIMPLIFIED` quality class，必须显式 opt-in；不得伪装为 full-quality archive。
-- raw-only assay，或 CEL/IDAT 尚未指定可审计转换产物时，不具备 raw 删除资格。
-- STAR 一次保留全部 GeneCounts 列；未知链特异性保持 `unknown/pending`，不得自动定为 unstranded。
-- 所有外网元数据、HEAD、下载、AWS 与预取请求必须使用指定 HTTP(S) 代理；仅本机通信可绕过。代理不可用时暂停，不自动直连。不支持该代理的工具路径阻断；凭据不得写入 TSV、HTML 或明文日志。
-- 默认两个下载 worker、每文件四个连接、一个转换 worker；SRA 展开、压缩和 assay 转换共用转换槽位。下载、预取、解包、转换与发布均受共享软件预算和运行中空间检查约束，软件预算不等同于文件系统硬配额。
-- watchdog 默认只记录快照，不自动重启。自动恢复需要显式授权、持久预算并且能证明产生新进展。
-- 不热改活动脚本。此 Skill 的新行为只用于新建项目；现有项目已复制的脚本与活动队列不自动迁移。
-
-本 Skill 到“可审计的标准分析输入”为止，不扩展到统计分析或生物学解释。
+按交付目标逐一核对全部预期 GSM。pilot 成功或退出码 0 不代表全集完成。每个 GSE 生成一份中文 `reports/report.html`，保留 TSV/JSON 证据。止于原始文件或标准分析输入，不执行 RMA、差异分析、富集或生物学解释。

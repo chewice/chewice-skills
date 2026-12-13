@@ -160,21 +160,23 @@ def main() -> int:
         if args.allow_sra_lite is not None
         else (existing["allow_sra_lite"] if existing else "false")
     )
-    if not retain:
-        if final_product in {"pending", "fastq", "sra", "CEL", "IDAT"}:
-            raise SystemExit("删除 raw 需要明确的可审计转换产品，不能使用 pending/raw 产品")
-        if modality and modality != "pending":
-            try:
-                _, capability = assay_capability(modality, root)
-            except CapabilityError as exc:
-                raise SystemExit(str(exc)) from exc
-            allowed = set(capability.get("standard_products", [])) | set(
-                capability.get("optional_products", [])
-            )
-            if capability.get("workflow") == "raw_only" or final_product not in allowed:
-                raise SystemExit(
-                    f"modality={modality} 不允许以 final_product={final_product} 删除 raw"
-                )
+    if not retain and final_product in {"pending", "fastq", "sra", "CEL", "IDAT"}:
+        raise SystemExit("删除 raw 需要明确的可审计转换产品，不能使用 pending/raw 产品")
+    array_matrix = final_product in {"intensity_matrix", "methylation_matrix"}
+    if array_matrix and (
+        modality in {"", "pending"} or assay_type not in {"", "pending", modality}
+    ):
+        raise SystemExit("芯片矩阵需先完成分流并指定匹配的 --modality")
+    if (not retain or array_matrix) and modality and modality != "pending":
+        try:
+            _, capability = assay_capability(modality, root)
+        except CapabilityError as exc:
+            raise SystemExit(str(exc)) from exc
+        allowed = set(capability.get("standard_products", [])) | set(
+            capability.get("optional_products", [])
+        )
+        if capability.get("workflow") == "raw_only" or final_product not in allowed:
+            raise SystemExit(f"modality={modality} 不支持 final_product={final_product}")
     confirmed_at = datetime.now(timezone.utc).isoformat()
     row = default_policy(
         gse,

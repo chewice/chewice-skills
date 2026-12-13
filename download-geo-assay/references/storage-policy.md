@@ -2,7 +2,9 @@
 
 `storage_policy.tsv` 按 assay/modality 记录最终产物、raw 去留、来源偏好、Lite 授权和确认时间。scaffold 可没有该文件；在下载前必须用 `record_storage_policy.py` 写入真实选择。
 
-Mode B 采用逐 GSM/文库 release：全部成员 runs 下载通过 → 标准产物转换 → processed/provenance 审计 → 原子写入 `reports/storage_release.tsv` 的精确候选与校验和 → 只删除当前单元。调用：
+Mode A 始终保留 raw，包括需要转换的任务。仅获前置授权的 Mode B 逐 GSM/文库释放。先校验全部成员并记录输入指纹，再转换、审计和发布正式样本包。释放脚本复核当前文件指纹和授权，在删除前持久化 `reports/storage_release.tsv` 和逐文件 journal，只处理当前单元。
+
+以下示例仅适用于已授权的 Mode B 测序转换。芯片的第一条命令须额外传入 `--manifest metadata/assay_routing.tsv`，详见[芯片说明](assays/array.md)。
 
 ```bash
 python scripts/audit_processed_outputs.py --root . --gsm GSM...

@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from project_layout import default_policy, write_storage_policy
+from project_layout import FINAL_PRODUCTS, default_policy, write_storage_policy
 
 DONOR_HEADER = "gse\tdonor_id\tsex\tage\torganism\tnotes\n"
 PLATFORM_HEADER = (
@@ -60,19 +60,9 @@ def main() -> None:
     parser.add_argument("--output-root", type=Path, default=Path.cwd())
     parser.add_argument(
         "--final-product",
-        choices=(
-            "pending",
-            "fastq",
-            "sra",
-            "matrix_velocity",
-            "matrix_10x",
-            "gene_count_matrix",
-            "CEL",
-            "IDAT",
-            "intensity",
-            "processed",
-        ),
+        choices=sorted(FINAL_PRODUCTS),
         default="pending",
+        help="For array matrices, leave raw retention pending until assay routing",
     )
     parser.add_argument("--retain-raw-files", choices=("true", "false"))
     parser.add_argument(
@@ -111,6 +101,16 @@ def main() -> None:
         raise SystemExit("Storage cap must be positive and monitor interval >= 60")
     retain_flag = args.retain_raw_files or args.retain_raw_fastq or "pending"
     retain_raw = retain_flag == "true"
+    # Scaffold has no modality. Never infer a release policy from a matrix name.
+    array_assay = {"intensity_matrix": "microarray", "methylation_matrix": "methylation"}
+    if args.final_product in array_assay:
+        if retain_flag == "false":
+            parser.error(
+                "芯片矩阵请先保留 pending，不传 raw 去留参数。分流后用 "
+                "record_storage_policy.py --modality 确认策略"
+            )
+        if args.assay_type not in {"", "pending", array_assay[args.final_product]}:
+            parser.error(f"{args.assay_type} 不支持 {args.final_product}")
     mode_b_products = {
         "matrix_velocity",
         "matrix_10x",
