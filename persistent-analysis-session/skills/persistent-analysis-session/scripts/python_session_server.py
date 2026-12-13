@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 import contextlib
+import hmac
 import io
 import json
 import os
 import pickle
+import re
 import sys
+import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +19,15 @@ HOST = os.environ.get("PY_SESSION_HOST", "127.0.0.1")
 PORT = int(os.environ.get("PY_SESSION_PORT", "8787"))
 SKIP_LOAD = os.environ.get("PY_SESSION_SKIP_LOAD", "0") == "1"
 LOADER = os.environ.get("PY_SESSION_LOADER", "auto")
+
+if HOST != "127.0.0.1":
+    raise SystemExit("PY_SESSION_HOST must be 127.0.0.1")
+TOKEN = os.environ.pop("ANALYSIS_SESSION_TOKEN", "")
+if not re.fullmatch(r"[0-9a-f]{64}", TOKEN):
+    raise SystemExit("Set ANALYSIS_SESSION_TOKEN to a fresh 32-byte random value in lowercase hex")
+
+# Output redirection and the object namespace are shared by all request threads.
+SESSION_LOCK = threading.Lock()
 
 SESSION_GLOBALS = {
     "__name__": "__persistent_analysis_session__",
@@ -120,20 +132,49 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
-        if self.path == "/status":
-            self._json(status_payload())
+    def _authorized(self):
+        header = self.headers.get("Authorization", "")
+        if header.isascii() and hmac.compare_digest(header, "Bearer " + TOKEN):
+            return True
+        self._json({"ok": False, "error": "unauthorized"}, status=401)
+        return False
+
+    def _execute(self, action, *args):
+        if not SESSION_LOCK.acquire(blocking=False):
+            self._json({"ok": False, "error": "session busy"}, status=409)
             return
-        self._json({"ok": False, "error": "not found"}, status=404)
+        try:
+            payload = action(*args)
+        finally:
+            SESSION_LOCK.release()
+        self._json(payload, status=200 if payload["ok"] else 400)
+
+    def do_GET(self):
+        if not self._authorized():
+            return
+        if self.path != "/status":
+            self._json({"ok": False, "error": "not found"}, status=404)
+            return
+        self._execute(status_payload)
 
     def do_POST(self):
+        if not self._authorized():
+            return
         if self.path != "/run":
             self._json({"ok": False, "error": "not found"}, status=404)
             return
-        length = int(self.headers.get("Content-Length", "0"))
-        code = self.rfile.read(length).decode("utf-8")
-        payload = run_code(code)
-        self._json(payload, status=200 if payload["ok"] else 400)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length <= 0:
+                raise ValueError
+            body = self.rfile.read(length)
+            if len(body) != length:
+                raise ValueError
+            code = body.decode("utf-8")
+        except (ValueError, OverflowError):
+            self._json({"ok": False, "error": "invalid request body"}, status=400)
+            return
+        self._execute(run_code, code)
 
     def log_message(self, format, *args):
         return

@@ -1,3 +1,20 @@
+host <- Sys.getenv("R_SESSION_HOST", "127.0.0.1")
+if (!identical(host, "127.0.0.1")) {
+  stop("R_SESSION_HOST must be 127.0.0.1")
+}
+port <- suppressWarnings(as.integer(Sys.getenv("R_SESSION_PORT", "8787")))
+if (is.na(port) || port < 1L || port > 65535L) {
+  stop("R_SESSION_PORT must be an integer between 1 and 65535")
+}
+authorized <- local({
+  token <- Sys.getenv("ANALYSIS_SESSION_TOKEN")
+  Sys.unsetenv("ANALYSIS_SESSION_TOKEN")
+  if (!grepl("^[0-9a-f]{64}$", token)) {
+    stop("Set ANALYSIS_SESSION_TOKEN to a fresh 32-byte random value in lowercase hex")
+  }
+  function(header) identical(header, paste("Bearer", token))
+})
+
 suppressPackageStartupMessages({
   library(httpuv)
   library(jsonlite)
@@ -111,8 +128,16 @@ read_request_body <- function(req) {
 }
 
 make_app <- function() {
+  # Guard against re-entry when submitted code services the event loop.
+  busy <- FALSE
   list(
     call = function(req) {
+      if (!authorized(req$HTTP_AUTHORIZATION)) {
+        return(json_response(list(ok = FALSE, error = "unauthorized"), 401L))
+      }
+      if (busy) {
+        return(json_response(list(ok = FALSE, error = "session busy"), 409L))
+      }
       method <- req$REQUEST_METHOD
       path <- req$PATH_INFO
 
@@ -121,6 +146,8 @@ make_app <- function() {
       }
 
       if (identical(method, "POST") && identical(path, "/run")) {
+        busy <<- TRUE
+        on.exit(busy <<- FALSE, add = TRUE)
         result <- run_code(read_request_body(req))
         status <- if (isTRUE(result$ok)) 200L else 400L
         return(json_response(result, status = status))
@@ -131,16 +158,14 @@ make_app <- function() {
   )
 }
 
-host <- Sys.getenv("R_SESSION_HOST", "127.0.0.1")
-port <- as.integer(Sys.getenv("R_SESSION_PORT", "8787"))
-if (is.na(port)) {
-  stop("R_SESSION_PORT must be an integer")
+main <- function() {
+  server <- httpuv::startServer(host, port, make_app())
+  on.exit(httpuv::stopServer(server), add = TRUE)
+  message(sprintf("Persistent R session listening on http://%s:%s", host, port))
+  while (TRUE) {
+    httpuv::service()
+    Sys.sleep(0.01)
+  }
 }
 
-server <- httpuv::startServer(host, port, make_app())
-on.exit(httpuv::stopServer(server), add = TRUE)
-message(sprintf("Persistent R session listening on http://%s:%s", host, port))
-while (TRUE) {
-  httpuv::service()
-  Sys.sleep(0.01)
-}
+main()

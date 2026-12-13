@@ -1,4 +1,4 @@
 interface:
   display_name: "Persistent Analysis Session"
   short_description: "Reuse R or Python memory for exploratory analysis"
-  default_prompt: "Use $persistent-analysis-session to set up a safe localhost R or Python session that loads a large object once."
+  default_prompt: "Use $persistent-analysis-session to reuse a large R or Python object, preferring an existing session or ordinary kernel and adding a local backend only when needed."

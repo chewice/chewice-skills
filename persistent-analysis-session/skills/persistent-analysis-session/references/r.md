@@ -1,38 +1,15 @@
-# R Persistent Session Reference
+# R backend
 
-Copy `scripts/r_session_server.R` into `tools/r_session_server.R`, then adapt only defaults and package imports.
+Use [r_session_server.R](../scripts/r_session_server.R) with the project's Rscript. Both normal and skip-load runs need `httpuv` and `jsonlite`. Use the [Unix](http.md) or [Windows](windows.md) launcher to supply a fresh `ANALYSIS_SESSION_TOKEN`.
 
-## Environment Variables
+| Setting | Default | Use |
+| --- | --- | --- |
+| `R_SESSION_OBJECT_PATH` | `data/object.qs` | Trusted input relative to the initial working directory, or an explicit path |
+| `R_SESSION_OBJECT_NAME` | `obj` | R name for the object |
+| `R_SESSION_SKIP_LOAD` | `0` | Set to `1` to check the API without data |
+| `R_SESSION_PORT` | `8787` | Free local port |
+| `R_SESSION_HOST` | `127.0.0.1` | Only accepted address |
 
-- `R_SESSION_OBJECT_PATH`: object file path, default `data/object.qs`
-- `R_SESSION_OBJECT_NAME`: name assigned in the session, default `obj`
-- `R_SESSION_HOST`: default `127.0.0.1`
-- `R_SESSION_PORT`: default `8787`
-- `R_SESSION_SKIP_LOAD`: set to `1` for endpoint tests without loading the object
+Use `readRDS()` for .rds or `qs::qread()` for .qs. Other formats require an explicit project loader. Keep the initial load reproducible.
 
-## Windows Background Use
-
-Use the same server script on Windows. Start it with PowerShell `Start-Process`, set `$env:R_SESSION_*` variables first, and submit `/run` requests with `Invoke-RestMethod`. See `windows.md` for concrete commands.
-
-## Loader Rules
-
-- `.qs` -> `qs::qread(path)`
-- `.rds` -> `readRDS(path)`
-- Other formats require an explicit project-specific loader added near `load_object()`.
-
-## Analysis Script Style
-
-Good:
-
-```r
-print(class(obj))
-dir.create("results", showWarnings = FALSE)
-```
-
-Bad:
-
-```r
-obj <- qs::qread("data/object.qs")
-```
-
-The analysis script should use the configured object name directly.
+Submit R code using the configured object name. Use explicit `print()` for visible output because the backend sources fragments. Verify `getwd()` before a relative directory change and initialize it once per session. Inspect a relevant component before working on a large or sparse object.

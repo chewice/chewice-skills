@@ -1,35 +1,11 @@
-# Persistent Analysis Record Template
+# Optional session record
 
-Use this in the target project's `analysis/README.md` or `analysis/analysis-log.md`.
+Use only for an authorized record in the project's existing location. Omit unused fields and all credentials, headers and sensitive outputs.
 
-## Session
+- Language, environment, working directory
+- Object source, version, name, loader
+- Session type and verified initial state
+- For a backend, loopback port, launch and submission commands with variables only, process owner, PID and log location if relevant
+- Ordered scripts and outputs needed for replay
 
-- Language:
-- Object path:
-- Object name:
-- Loader:
-- Host and port: `127.0.0.1:8787`
-- Start command:
-- Run command:
-- Log path:
-- PID file, if backgrounded:
-
-## Scripts
-
-| Script | Question | Command | Outputs |
-| --- | --- | --- | --- |
-| `analysis/example.R` |  | project `session-run` command or PowerShell `/run` helper |  |
-
-## Outputs
-
-- Tables:
-- Figures:
-- Logs:
-
-## Findings
-
-- TBD
-
-## Next Steps
-
-- TBD
+Include findings or decisions only when explicitly in scope. Distinguish verified results from interpretation and pending work. Follow the project's separate authorization rules for research context.
