@@ -1,22 +1,19 @@
 #!/usr/bin/env bash
-# 先为每个含文件目录 mkdir，再探针，再 BaiduPCS-Go upload。
-# 用法见 SKILL.md。不要在目录未建齐时直接 upload。
-set -u
+# 目录上传。先建齐直接父目录，再验证原文件，最后批量续传。
+set -euo pipefail
+umask 077
 
 usage() {
   cat <<'EOF'
-Usage:
-  mkdir_then_upload.sh --src DIR --remote-parent PAN_DIR [options]
-
-Options:
+Usage: mkdir_then_upload.sh --src DIR --remote-parent PAN_DIR [options]
   --src DIR              本地源目录
-  --remote-parent DIR    网盘父目录（upload 会在其下创建 basename(src)）
-  --log-dir DIR          日志目录（默认: <src>/../logs 或 $PWD/logs）
-  --session NAME         tmux 会话名（默认: baidu-netdisk-upload）
-  --retry N              upload 失败重试（默认: 5）
-  --load N               同时上传文件数 -l（默认: 4）
-  --mkdir-only           只建目录，不探针、不上传
-  --no-tmux              前台上传（不推荐大目录）
+  --remote-parent DIR    网盘父目录，保留源目录名
+  --log-dir DIR          每次在此新建私有日志子目录（默认 <src>/../logs）
+  --session NAME         tmux 会话名（默认 baidu-netdisk-upload）
+  --retry N              失败重试次数（默认 5）
+  --load N               同时上传文件数（默认 4）
+  --mkdir-only           只建远端目录，不上传
+  --no-tmux              前台运行
   -h, --help             显示帮助
 EOF
 }
@@ -30,7 +27,7 @@ LOAD=4
 MKDIR_ONLY=0
 NO_TMUX=0
 
-while [ $# -gt 0 ]; do
+while (( $# )); do
   case "$1" in
     --src) SRC="$2"; shift 2 ;;
     --remote-parent) REMOTE_PARENT="$2"; shift 2 ;;
@@ -41,158 +38,121 @@ while [ $# -gt 0 ]; do
     --mkdir-only) MKDIR_ONLY=1; shift ;;
     --no-tmux) NO_TMUX=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "unknown arg: $1" >&2; usage; exit 2 ;;
+    *) usage >&2; exit 2 ;;
   esac
 done
 
-if [ -z "$SRC" ] || [ -z "$REMOTE_PARENT" ]; then
+if [[ ! -d "$SRC" || "$REMOTE_PARENT" != /* || ! "$LOAD" =~ ^[1-9][0-9]*$ || ! "$RETRY" =~ ^[0-9]+$ ]]; then
   usage >&2
   exit 2
 fi
-
-if ! command -v BaiduPCS-Go >/dev/null 2>&1; then
-  echo "BaiduPCS-Go not found in PATH" >&2
-  exit 127
-fi
-
-SRC="$(readlink -f "$SRC")"
-if [ ! -d "$SRC" ]; then
-  echo "src is not a directory: $SRC" >&2
+PCS=$(type -P BaiduPCS-Go) || { echo "BaiduPCS-Go not found" >&2; exit 127; }
+SRC=$(readlink -f -- "$SRC")
+REMOTE_ROOT="${REMOTE_PARENT%/}/${SRC##*/}"
+LOG_DIR=$(readlink -m -- "${LOG_DIR:-$(dirname "$SRC")/logs}")
+if [[ "$SRC" == / || "$LOG_DIR/" == "$SRC/"* ]]; then
+  echo "Use a non-root source and keep logs outside the upload tree" >&2
   exit 2
 fi
 
-BASE="$(basename "$SRC")"
-REMOTE_ROOT="${REMOTE_PARENT%/}/$BASE"
-
-if [ -z "$LOG_DIR" ]; then
-  if [ -d "$(dirname "$SRC")/logs" ]; then
-    LOG_DIR="$(dirname "$SRC")/logs"
-  else
-    LOG_DIR="$PWD/logs"
+# 检查会话名发生在写日志、建目录和探针之前。后台仅接管批量上传。
+if (( ! MKDIR_ONLY && ! NO_TMUX )); then
+  command -v tmux >/dev/null || { echo "tmux not found; use --no-tmux" >&2; exit 127; }
+  [[ "$SESSION" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo "invalid session name" >&2; exit 2; }
+  if tmux has-session -t "=$SESSION" 2>/dev/null; then
+    echo "tmux session already exists: $SESSION" >&2
+    exit 1
   fi
 fi
-mkdir -p "$LOG_DIR"
 
-MKLOG="$LOG_DIR/baidupcs_mkdir.log"
-UPLOG="$LOG_DIR/baidupcs_upload.log"
-DIRLIST="$LOG_DIR/baidupcs_dirlist.txt"
-: > "$MKLOG"
+mkdir -p -- "$LOG_DIR"
+RUN=$(mktemp -d -- "$LOG_DIR/baidupcs.XXXXXXXX")
+echo "logs: $RUN"
+MKLOG="$RUN/baidupcs_mkdir.log"
+UPLOG="$RUN/baidupcs_upload.log"
+DIRLIST="$RUN/baidupcs_dirlist.txt"
 
 mkdir_one() {
-  local remote="$1"
-  local out
-  out=$(BaiduPCS-Go mkdir "$remote" 2>&1) || true
-  if printf '%s\n' "$out" | grep -q '创建目录成功'; then
-    echo "OK $remote"
-    return 0
-  fi
-  if printf '%s\n' "$out" | grep -q '31061\|文件已存在'; then
-    echo "EXISTS $remote"
-    return 0
-  fi
-  echo "FAIL $remote :: $out"
-  sleep 1
-  out=$(BaiduPCS-Go mkdir "$remote" 2>&1) || true
-  if printf '%s\n' "$out" | grep -q '创建目录成功\|31061\|文件已存在'; then
-    echo "RETRY-OK $remote"
-    return 0
-  fi
+  local remote="$1" out rc attempt
+  for attempt in 1 2; do
+    rc=0
+    out=$("$PCS" mkdir "$remote" 2>&1) || rc=$?
+    if [[ "$out" == *31061* || "$out" == *文件已存在* ]]; then
+      echo "EXISTS $remote"
+      return 0
+    fi
+    if (( rc == 0 )) && [[ "$out" == *创建目录成功* ]]; then
+      echo "OK $remote"
+      return 0
+    fi
+    if (( attempt == 1 )); then sleep 1; fi
+  done
+  echo "FAIL mkdir $remote (exit $rc)"
   return 1
 }
 
-echo "==== START MKDIR $(date) src=$SRC remote_root=$REMOTE_ROOT ====" | tee -a "$MKLOG"
+# 不允许目录枚举失败时继续上传。NUL 分隔保留文件名中的空格及换行。
+find "$SRC" -type f -printf '%h\0' | sort -zu > "$RUN/dirs.nul"
+[[ -s "$RUN/dirs.nul" ]] || { echo "no files under $SRC" >&2; exit 1; }
 mkdir_one "$REMOTE_PARENT" | tee -a "$MKLOG"
 mkdir_one "$REMOTE_ROOT" | tee -a "$MKLOG"
+while IFS= read -r -d '' dir; do
+  printf '%s\n' "$dir" >> "$DIRLIST"
+  [[ "$dir" == "$SRC" ]] && continue
+  mkdir_one "$REMOTE_ROOT/${dir#"$SRC"/}" | tee -a "$MKLOG"
+done < "$RUN/dirs.nul"
+if (( MKDIR_ONLY )); then exit 0; fi
 
-find "$SRC" -type f -printf '%h\n' | sort -u > "$DIRLIST"
-total=$(wc -l < "$DIRLIST")
-n=0
-ok=0
-fail=0
-
-while IFS= read -r dir; do
-  n=$((n + 1))
-  if [ "$dir" = "$SRC" ]; then
-    remote="$REMOTE_ROOT"
-  else
-    rel="${dir#"$SRC"/}"
-    remote="$REMOTE_ROOT/$rel"
+# 对探针和批量统一检查进程状态和客户端报告的失败数。敏感行不输出。
+run_upload() {
+  local log="$1"
+  shift
+  set -o pipefail
+  stdbuf -oL -eL "$@" 2>&1 |
+    sed -uE '/(BDUSS|STOKEN|cookie|authorization|access_token|refresh_token)/Id' |
+    tee "$log" || return $?
+  if grep -Eq '代码[[:space:]]*[:：][[:space:]]*-9([^0-9]|$)|上传失败文件数[[:space:]]*[:：][[:space:]]*[1-9]' "$log"; then
+    return 1
   fi
-  if out=$(mkdir_one "$remote"); then
-    ok=$((ok + 1))
-    echo "[$n/$total] $out" | tee -a "$MKLOG"
-  else
-    fail=$((fail + 1))
-    echo "[$n/$total] $out" | tee -a "$MKLOG"
+}
+
+finish_upload() {
+  local log="$1" rc=0
+  run_upload "$@" || rc=$?
+  if (( rc == 0 )) && ! grep -Eq '上传文件成功|秒传成功|上传成功文件数[[:space:]]*[:：][[:space:]]*[1-9]|跳过|上传失败文件数[[:space:]]*[:：][[:space:]]*0([^0-9]|$)' "$log"; then
+    echo "upload result unknown" >&2
+    rc=1
   fi
-done < "$DIRLIST"
+  echo "UPLOAD EXIT $rc" | tee -a "$log" || return 1
+  return "$rc"
+}
 
-echo "==== MKDIR DONE $(date) ok=$ok fail=$fail total=$total ====" | tee -a "$MKLOG"
-
-if [ "$fail" -gt 0 ]; then
-  echo "mkdir failures=$fail; refuse upload until directories exist" | tee -a "$MKLOG"
+# 续传遇到同名跳过时按大小换用下一个原文件，避免把跳过当成写入成功。
+find "$SRC" -type f -printf '%s\t%p\0' | sort -zn > "$RUN/files.nul"
+PROBE="$RUN/baidupcs_probe.log"
+verified=0
+while IFS= read -r -d '' entry; do
+  file=${entry#*$'\t'}
+  parent=${file%/*}
+  run_upload "$PROBE" "$PCS" upload --retry "$RETRY" -l 1 --policy skip "$file" "$REMOTE_ROOT${parent#"$SRC"}"
+  if grep -Eq '上传文件成功|秒传成功|上传成功文件数[[:space:]]*[:：][[:space:]]*[1-9]' "$PROBE"; then
+    verified=1
+    break
+  fi
+  grep -q '跳过' "$PROBE" || { echo "probe result unknown" >&2; exit 1; }
+  echo "SKIPPED $file" >> "$RUN/skipped.log"
+done < "$RUN/files.nul"
+if (( ! verified )); then
+  echo "No confirmed write. Check skipped files against remote; no batch started." >&2
   exit 1
 fi
 
-if [ "$MKDIR_ONLY" -eq 1 ]; then
-  exit 0
-fi
-
-: > "$UPLOG"
-
-# 探针：选一个小于 64KiB 的原文件，上传到其已存在的父目录
-probe_src="$(find "$SRC" -type f -size -64k -printf '%s\t%p\n' | sort -n | head -1 | cut -f2-)"
-if [ -z "$probe_src" ]; then
-  probe_src="$(find "$SRC" -type f -printf '%s\t%p\n' | sort -n | head -1 | cut -f2-)"
-fi
-if [ -z "$probe_src" ]; then
-  echo "no files to upload under $SRC" >&2
-  exit 1
-fi
-
-probe_rel="${probe_src#"$SRC"/}"
-if [ "$(dirname "$probe_rel")" = "." ]; then
-  probe_remote_dir="$REMOTE_ROOT"
+batch=("$UPLOG" "$PCS" upload --retry "$RETRY" -l "$LOAD" --policy skip "$SRC" "$REMOTE_PARENT")
+if (( NO_TMUX )); then
+  finish_upload "${batch[@]}"
 else
-  probe_remote_dir="$REMOTE_ROOT/$(dirname "$probe_rel")"
+  # 直接传递参数，避免 send-keys 重新解释路径。启动状态与最终退出码分开报告。
+  tmux new-session -d -s "$SESSION" -c "$PWD" bash -c \
+    "$(declare -f run_upload finish_upload)"$'\n''finish_upload "$@"' bash "${batch[@]}"
+  echo "started tmux session $SESSION; check UPLOAD EXIT in $UPLOG"
 fi
-
-echo "==== PROBE $(date) $probe_src -> $probe_remote_dir ====" | tee -a "$UPLOG"
-if ! BaiduPCS-Go upload --retry "$RETRY" -l 1 --policy skip "$probe_src" "$probe_remote_dir" 2>&1 | tee -a "$UPLOG"; then
-  echo "probe upload command failed" | tee -a "$UPLOG"
-  exit 1
-fi
-if ! grep -qE '上传文件成功|秒传成功|跳过' "$UPLOG"; then
-  if grep -q '代码: -9' "$UPLOG"; then
-    echo "probe hit -9; parent dir still missing: $probe_remote_dir" | tee -a "$UPLOG"
-  else
-    echo "probe did not report success" | tee -a "$UPLOG"
-  fi
-  exit 1
-fi
-
-upload_cmd=(BaiduPCS-Go upload --retry "$RETRY" -l "$LOAD" --policy skip "$SRC" "$REMOTE_PARENT")
-echo "==== START UPLOAD $(date) ${upload_cmd[*]} ====" | tee -a "$UPLOG"
-
-if [ "$NO_TMUX" -eq 1 ]; then
-  stdbuf -oL -eL "${upload_cmd[@]}" 2>&1 | tee -a "$UPLOG"
-  echo "==== UPLOAD EXIT $? $(date) ====" | tee -a "$UPLOG"
-  exit $?
-fi
-
-if ! command -v tmux >/dev/null 2>&1; then
-  echo "tmux not found; use --no-tmux or install tmux" >&2
-  exit 127
-fi
-
-if tmux has-session -t "$SESSION" 2>/dev/null; then
-  echo "tmux session already exists: $SESSION" | tee -a "$UPLOG"
-  echo "attach: tmux attach -t $SESSION"
-  exit 0
-fi
-
-tmux new-session -d -s "$SESSION" -c "$PWD"
-tmux send-keys -t "$SESSION" "stdbuf -oL -eL $(printf '%q ' "${upload_cmd[@]}") 2>&1 | tee -a $(printf '%q' "$UPLOG"); echo EXIT:\$? | tee -a $(printf '%q' "$UPLOG"); date | tee -a $(printf '%q' "$UPLOG")" C-m
-echo "started tmux session $SESSION"
-echo "attach: tmux attach -t $SESSION"
-echo "log: $UPLOG"
