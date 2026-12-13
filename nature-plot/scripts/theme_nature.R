@@ -1,17 +1,5 @@
-## Nature-style ggplot2 theme (companion of theme_nature.py).
-##
-## Usage: source("<skill>/scripts/theme_nature.R") before building the plot.
-## It sets theme_nature() as the global default via theme_set(). Export with
-##   save_nature_pdf(p, "figure.pdf", width = NATURE_W1, height = ...)
-##
-## Text is 5-7 pt Arial, background white, no grid, black 0.5 pt axis lines
-## and ticks, top/right spines hidden (open axes, same as the Python theme).
-## Spacing (tick length, axis-title gap, title gap, legend) is tuned to match
-## theme_nature.py.
-##
-## When the plot has a point legend, shrink its glyphs to match Python's 3 pt
-## legend markers (the theme cannot set glyph size):
-##   guides(fill = guide_legend(override.aes = list(size = NATURE_LEGEND_POINT_SIZE)))
+## Source once, then apply to the intended plot: p <- p + theme_nature()
+## Export with save_nature_pdf(p, "figure.pdf", width = NATURE_W1, height = ...).
 library(ggplot2)
 
 ## Nature Research figure widths (inches)
@@ -22,7 +10,7 @@ NATURE_W2 <- 180 / 25.4 # 2 columns
 ## (1 linewidth = .pt svg px, 1 svg px = 0.75 pt).
 NATURE_LINEWIDTH <- 0.5 / (.pt * 0.75)
 
-## geom_point(size) for legend glyphs (~3 pt marker, as in theme_nature.py)
+## geom_point(size) for legend glyphs (~3 pt marker)
 NATURE_LEGEND_POINT_SIZE <- 1
 
 theme_nature <- function(base_size = 6, base_family = "Arial") {
@@ -65,10 +53,7 @@ theme_nature <- function(base_size = 6, base_family = "Arial") {
     )
 }
 
-## global default for every ggplot created after sourcing this file
-theme_set(theme_nature())
-
-## Save as a vector PDF with selectable text (svglite -> rsvg; avoid cairo_pdf).
+## Save as a vector PDF via svglite and rsvg.
 ## width/height in inches; defaults to 1-column width.
 save_nature_pdf <- function(
   plot,
