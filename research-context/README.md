@@ -181,6 +181,7 @@ docs/
 ## 详细规则
 
 - [Skill 入口与适用范围](SKILL.md)
+- [生成科研项目 AGENTS.md](references/agents-generation.md)
 - [月报与人工确认流程](references/monthly-review.md)
 - [上下文恢复、替换式维护与写回](references/context.md)
 - [主题拆分、超长记录读取与迁移](references/long-projects.md)
